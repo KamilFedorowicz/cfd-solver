@@ -1,2 +1,0 @@
-/usr/bin/ar qc libcfd_core.a CMakeFiles/cfd_core.dir/src/Domain.cpp.o CMakeFiles/cfd_core.dir/src/CartesianMesh.cpp.o CMakeFiles/cfd_core.dir/src/Boundary.cpp.o CMakeFiles/cfd_core.dir/src/Case.cpp.o CMakeFiles/cfd_core.dir/src/NavierStokesSolver.cpp.o CMakeFiles/cfd_core.dir/src/ProjectIO.cpp.o
-/usr/bin/ranlib libcfd_core.a

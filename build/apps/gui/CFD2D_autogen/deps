@@ -1,7 +1,0 @@
-CFD2D_autogen/timestamp: \
-	/Users/Kamil/Desktop/cpp_projects/cfd_solver/apps/gui/CMakeLists.txt \
-	/Users/Kamil/Desktop/cpp_projects/cfd_solver/apps/gui/MainWindow.cpp \
-	/Users/Kamil/Desktop/cpp_projects/cfd_solver/apps/gui/MainWindow.hpp \
-	/Users/Kamil/Desktop/cpp_projects/cfd_solver/apps/gui/main.cpp \
-	/usr/local/share/cmake/Modules/GNUInstallDirs.cmake \
-	/usr/local/bin/cmake

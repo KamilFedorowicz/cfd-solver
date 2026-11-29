@@ -1,8 +1,0 @@
-set(__QT_DEPLOY_TARGET_cfd_core_FILE /Users/Kamil/Desktop/cpp_projects/cfd_solver/build/core/libcfd_core.a)
-set(__QT_DEPLOY_TARGET_cfd_core_TYPE STATIC_LIBRARY)
-set(__QT_DEPLOY_TARGET_cfd2d-run_FILE /Users/Kamil/Desktop/cpp_projects/cfd_solver/build/apps/cli/cfd2d-run)
-set(__QT_DEPLOY_TARGET_cfd2d-run_TYPE EXECUTABLE)
-set(__QT_DEPLOY_TARGET_CFD2D_FILE /Users/Kamil/Desktop/cpp_projects/cfd_solver/build/apps/gui/CFD2D)
-set(__QT_DEPLOY_TARGET_CFD2D_TYPE EXECUTABLE)
-set(__QT_DEPLOY_TARGET_cfd_tests_FILE /Users/Kamil/Desktop/cpp_projects/cfd_solver/build/tests/cfd_tests)
-set(__QT_DEPLOY_TARGET_cfd_tests_TYPE EXECUTABLE)
