@@ -1,0 +1,20 @@
+Start testing: Nov 29 22:39 GMT
+----------------------------------------------------------
+1/1 Testing: cfd_tests
+1/1 Test: cfd_tests
+Command: "/Users/Kamil/Desktop/cpp_projects/cfd_solver/build/tests/cfd_tests"
+Directory: /Users/Kamil/Desktop/cpp_projects/cfd_solver/build/tests
+"cfd_tests" start time: Nov 29 22:39 GMT
+Output:
+----------------------------------------------------------
+channel one-step divergence=4.19285e-13
+All CFD core tests passed
+<end of output>
+Test time =   0.27 sec
+----------------------------------------------------------
+Test Passed.
+"cfd_tests" end time: Nov 29 22:39 GMT
+"cfd_tests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Nov 29 22:39 GMT

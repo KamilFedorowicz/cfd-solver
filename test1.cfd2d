@@ -1,0 +1,651 @@
+{
+    "blocks": [
+        {
+            "height": 1,
+            "id": "Block_1",
+            "width": 4,
+            "x": 0,
+            "y": 0
+        }
+    ],
+    "boundaryFaces": [
+        {
+            "cell": 399,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 399,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 398,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 397,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 396,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 395,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 394,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 393,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 392,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 391,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 390,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 389,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 388,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 387,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 386,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 385,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 384,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 383,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 382,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 381,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 380,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 379,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 378,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 377,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 376,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 375,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 374,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 373,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 372,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 371,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 370,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 369,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 368,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 367,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 366,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 365,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 364,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 363,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 362,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 361,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 360,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 360,
+            "condition": "No-slip wall (—)",
+            "face": "North",
+            "patch": "wall"
+        },
+        {
+            "cell": 359,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 320,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 319,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 280,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 279,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 240,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 239,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 200,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 199,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 160,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 159,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 120,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 119,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 80,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 79,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 40,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 39,
+            "condition": "Pressure outlet (p=0 Pa)",
+            "face": "East",
+            "patch": "outlet"
+        },
+        {
+            "cell": 39,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 38,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 37,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 36,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 35,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 34,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 33,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 32,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 31,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 30,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 29,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 28,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 27,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 26,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 25,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 24,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 23,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 22,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 21,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 20,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 19,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 18,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 17,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 16,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 15,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 14,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 13,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 12,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 11,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 10,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 9,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 8,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 7,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 6,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 5,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 4,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 3,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 2,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 1,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        },
+        {
+            "cell": 0,
+            "condition": "Velocity inlet (u=1 m/s, v=0 m/s)",
+            "face": "West",
+            "patch": "inlet"
+        },
+        {
+            "cell": 0,
+            "condition": "No-slip wall (—)",
+            "face": "South",
+            "patch": "wall"
+        }
+    ],
+    "fluid": {
+        "density": 1000,
+        "kinematicViscosity": 0.1
+    },
+    "formatVersion": 1,
+    "initial": {
+        "p": 0,
+        "u": 0,
+        "v": 0
+    },
+    "mesh": {
+        "dx": 0.1,
+        "dy": 0.1
+    },
+    "patches": [
+        {
+            "condition": "Velocity inlet",
+            "name": "inlet",
+            "values": "u=1 m/s, v=0 m/s"
+        },
+        {
+            "condition": "Pressure outlet",
+            "name": "outlet",
+            "values": "p=0 Pa"
+        },
+        {
+            "condition": "No-slip wall",
+            "name": "wall",
+            "values": "—"
+        }
+    ],
+    "solver": {
+        "continuityTolerance": 1e-12,
+        "dt": 0.001,
+        "endTime": 1,
+        "maxNonlinearIterations": 100,
+        "outputInterval": 0.1
+    }
+}
