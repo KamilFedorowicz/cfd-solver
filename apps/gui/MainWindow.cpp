@@ -43,6 +43,26 @@
 
 namespace {
 QTableWidgetItem* cell(const QString& value) { return new QTableWidgetItem(value); }
+
+struct PatchConditions {
+  bool fixedVelocity=false,fixedPressure=false;
+  double u=0,v=0,p=0;
+  QString types() const { return QString("Velocity: %1; Pressure: %2").arg(fixedVelocity?"Fixed value":"Zero gradient").arg(fixedPressure?"Fixed value":"Zero gradient"); }
+  QString values() const {
+    QStringList values;
+    if(fixedVelocity){values<<QString("u=%1").arg(u,0,'g',17)<<QString("v=%1").arg(v,0,'g',17);}
+    if(fixedPressure)values<<QString("p=%1").arg(p,0,'g',17);
+    return values.empty()?"—":values.join(", ");
+  }
+};
+PatchConditions parsePatchConditions(const QString& text) {
+  PatchConditions bc;
+  bc.fixedVelocity=text.startsWith("No-slip")||text.startsWith("Moving wall")||text.startsWith("Velocity inlet")||text.contains("Velocity: Fixed value");
+  bc.fixedPressure=text.startsWith("Pressure outlet")||text.contains("Pressure: Fixed value");
+  auto value=[&](const QString& key){QRegularExpression pattern(key+"=([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)");const auto match=pattern.match(text);return match.hasMatch()?match.captured(1).toDouble():0.;};
+  bc.u=value("u");bc.v=value("v");bc.p=value("p");return bc;
+}
+
 class NumericItem final : public QTableWidgetItem { public: explicit NumericItem(int value) : QTableWidgetItem(QString::number(value)), value_(value) {} bool operator<(const QTableWidgetItem& other) const override { return value_ < other.text().toInt(); } private: int value_; };
 class CompactDoubleSpinBox final : public QDoubleSpinBox {
 public:
@@ -161,7 +181,8 @@ MainWindow::MainWindow() {
   for (auto* spin : {dx, dy}) { spin->setDecimals(8); spin->setRange(1e-8, 1e6); spin->setValue(0.01); }
   gridForm->addRow("dx", dx); gridForm->addRow("dy", dy); layout->addWidget(grid);
   auto* generate = new QPushButton("Generate mesh / validate geometry"); layout->addWidget(generate);
-  auto* geometryDock = new QDockWidget("Geometry", this); geometryDock->setWidget(geometry); addDockWidget(Qt::RightDockWidgetArea, geometryDock);
+  geometry->setMinimumWidth(420);
+  auto* geometryDock = new QDockWidget("Geometry", this); geometryDock->setWidget(geometry); geometryDock->setMinimumWidth(420); addDockWidget(Qt::RightDockWidgetArea, geometryDock);
   auto* viewer = new MeshView(this); setCentralWidget(viewer);
   auto currentMesh=std::make_shared<std::optional<cfd::CartesianMesh>>(); auto latestFields=std::make_shared<std::optional<cfd::Fields>>();
   struct SavedField { int step; double time; cfd::Fields fields; };
@@ -187,7 +208,27 @@ MainWindow::MainWindow() {
   assignmentTabs->addTab(boundaryTable, "Unassigned (0)"); assignmentTabs->addTab(assignedTable, "Assigned (0)"); assignmentLayout->addWidget(assignmentTabs);
   auto* patchName = new QComboBox; assignmentLayout->addWidget(patchName); auto* assignPatch = new QPushButton("Assign selected faces to chosen patch"); auto* clearFaceSelection = new QPushButton("Clear face selection"); assignmentLayout->addWidget(assignPatch); assignmentLayout->addWidget(clearFaceSelection); boundaryTabs->addTab(assignmentPage, "2. Face assignment");
   auto* unassignPatch = new QPushButton("Unassign selected faces"); assignmentLayout->addWidget(unassignPatch);
-  auto* conditionPage = new QWidget; auto* conditionLayout = new QVBoxLayout(conditionPage); auto* conditionTable = new QTableWidget(0,3); conditionTable->setHorizontalHeaderLabels({"Patch", "Boundary condition", "Values"}); conditionLayout->addWidget(conditionTable); auto* condition = new QComboBox; condition->addItems({"No-slip wall", "Moving wall", "Velocity inlet", "Pressure outlet"}); conditionLayout->addWidget(condition); auto* bcValues = new QWidget; auto* bcValueForm = new QFormLayout(bcValues); auto* inletU = new QDoubleSpinBox; auto* inletV = new QDoubleSpinBox; auto* outletP = new QDoubleSpinBox; for(auto* spin:{inletU,inletV,outletP}){spin->setRange(-1e9,1e9);spin->setDecimals(8);} bcValueForm->addRow("Inlet u [m/s]",inletU);bcValueForm->addRow("Inlet v [m/s]",inletV);bcValueForm->addRow("Outlet p [Pa]",outletP);conditionLayout->addWidget(bcValues); auto* setCondition = new QPushButton("Set condition for selected patch"); conditionLayout->addWidget(setCondition); boundaryTabs->addTab(conditionPage, "3. Patch conditions");
+  auto* conditionPage=new QWidget;auto* conditionLayout=new QVBoxLayout(conditionPage);
+  auto* conditionTable=new QTableWidget(0,3);conditionTable->setHorizontalHeaderLabels({"Patch","Boundary types","Fixed values"});conditionLayout->addWidget(conditionTable);
+  auto* velocityType=new QComboBox;auto* pressureType=new QComboBox;
+  for(auto* type:{velocityType,pressureType})type->addItems({"Fixed value","Zero gradient"});
+  pressureType->setCurrentIndex(1);
+  auto* bcValues=new QWidget;auto* bcValueForm=new QFormLayout(bcValues);
+  auto* inletU=new CompactDoubleSpinBox;auto* inletV=new CompactDoubleSpinBox;auto* outletP=new CompactDoubleSpinBox;
+  for(auto* spin:{inletU,inletV,outletP}){spin->setDecimals(12);spin->setRange(-1e9,1e9);}
+  bcValueForm->addRow("Velocity boundary type",velocityType);
+  bcValueForm->addRow("u [m/s]",inletU);bcValueForm->addRow("v [m/s]",inletV);
+  bcValueForm->addRow("Pressure boundary type",pressureType);bcValueForm->addRow("p [Pa]",outletP);
+  outletP->setEnabled(false);
+  connect(velocityType,&QComboBox::currentIndexChanged,this,[inletU,inletV](int index){inletU->setEnabled(index==0);inletV->setEnabled(index==0);});
+  connect(pressureType,&QComboBox::currentIndexChanged,this,[outletP](int index){outletP->setEnabled(index==0);});
+  conditionLayout->addWidget(bcValues);auto* setCondition=new QPushButton("Set conditions for selected patch");conditionLayout->addWidget(setCondition);boundaryTabs->addTab(conditionPage,"3. Patch conditions");
+  connect(conditionTable,&QTableWidget::currentCellChanged,this,[conditionTable,velocityType,pressureType,inletU,inletV,outletP](int row,int,int,int){
+    if(row<0||!conditionTable->item(row,1)||conditionTable->item(row,1)->text()=="Not set")return;
+    const auto bc=parsePatchConditions(conditionTable->item(row,1)->text()+" ("+conditionTable->item(row,2)->text()+")");
+    velocityType->setCurrentIndex(bc.fixedVelocity?0:1);pressureType->setCurrentIndex(bc.fixedPressure?0:1);
+    inletU->setValue(bc.u);inletV->setValue(bc.v);outletP->setValue(bc.p);
+  });
   boundaryLayout->addWidget(boundaryTabs);
   auto boundaryColours = std::make_shared<std::unordered_map<int, QColor>>();
   auto* boundaryDock = new QDockWidget("Boundary conditions", this); boundaryDock->setWidget(boundaryPanel); addDockWidget(Qt::RightDockWidgetArea, boundaryDock); boundaryDock->hide();
@@ -254,9 +295,10 @@ MainWindow::MainWindow() {
       QMessageBox::information(this, "Geometry valid", QString("Generated %1 active cells.\nShared block faces are internal connections.").arg(mesh.cellCount()));
     } catch (const std::exception& error) { QMessageBox::critical(this, "Geometry error", error.what()); }
   });
-  connect(assignPatch, &QPushButton::clicked, this, [this, boundaryTable, assignedTable, assignmentTabs, patchName, boundaryColours, viewer, patchList] {
+  connect(assignPatch, &QPushButton::clicked, this, [this, boundaryTable, assignedTable, assignmentTabs, patchName, boundaryColours, viewer, patchList, conditionTable] {
     const QString name = patchName->currentText().trimmed(); const auto rows = boundaryTable->selectionModel()->selectedRows(); const auto assignedRows = assignedTable->selectionModel()->selectedRows();
     if (name.isEmpty() || (rows.empty() && assignedRows.empty())) { QMessageBox::warning(this, "Boundary assignment", "Choose a patch and select at least one face row."); return; }
+    QString patchSpec="Not set";for(int r=0;r<conditionTable->rowCount();++r)if(conditionTable->item(r,0)->text()==name&&conditionTable->item(r,1)->text()!="Not set")patchSpec=conditionTable->item(r,1)->text()+" ("+conditionTable->item(r,2)->text()+")";
     bool patchExists=false; for(int r=0;r<patchList->rowCount();++r)if(patchList->item(r,0)&&patchList->item(r,0)->text()==name)patchExists=true;
     if(!patchExists){QMessageBox::warning(this,"Boundary assignment","Create the patch first in the Patches tab.");return;}
     boundaryTable->setSortingEnabled(false); assignedTable->setSortingEnabled(false);
@@ -264,9 +306,9 @@ MainWindow::MainWindow() {
     int patchIndex=0; for(int r=0;r<patchList->rowCount();++r)if(patchList->item(r,0)->text()==name){patchIndex=r;break;} const QColor colour=palette[patchIndex%palette.size()];
     QVector<int> removeRows; for (const auto& index : rows) removeRows.push_back(index.row()); std::sort(removeRows.begin(), removeRows.end(), std::greater<int>());
     for (int row : removeRows) { const int target = assignedTable->rowCount(); assignedTable->insertRow(target); const int cellId = boundaryTable->item(row, 0)->text().toInt(); const QString side = boundaryTable->item(row, 1)->text();
-      for (int col=0; col<4; ++col) { QString value = boundaryTable->item(row,col)->text(); if(col==2)value=name; if(col==3)value="Not set"; assignedTable->setItem(target,col,col==0?static_cast<QTableWidgetItem*>(new NumericItem(value.toInt())):cell(value)); }
+      for (int col=0; col<4; ++col) { QString value = boundaryTable->item(row,col)->text(); if(col==2)value=name; if(col==3)value=patchSpec; assignedTable->setItem(target,col,col==0?static_cast<QTableWidgetItem*>(new NumericItem(value.toInt())):cell(value)); }
       const int direction = side=="West"?0:side=="East"?1:side=="South"?2:3; (*boundaryColours)[cellId*4+direction]=colour; boundaryTable->removeRow(row); }
-    for (const auto& index : assignedRows) { const int row=index.row(); auto* cellItem=assignedTable->item(row,0); auto* faceItem=assignedTable->item(row,1); if(!cellItem||!faceItem)continue; assignedTable->item(row,2)->setText(name); assignedTable->item(row,3)->setText("Not set"); const QString side=faceItem->text(); const int direction=side=="West"?0:side=="East"?1:side=="South"?2:3; (*boundaryColours)[cellItem->text().toInt()*4+direction]=colour; }
+    for (const auto& index : assignedRows) { const int row=index.row(); auto* cellItem=assignedTable->item(row,0); auto* faceItem=assignedTable->item(row,1); if(!cellItem||!faceItem)continue; assignedTable->item(row,2)->setText(name); assignedTable->item(row,3)->setText(patchSpec); const QString side=faceItem->text(); const int direction=side=="West"?0:side=="East"?1:side=="South"?2:3; (*boundaryColours)[cellItem->text().toInt()*4+direction]=colour; }
     boundaryTable->setSortingEnabled(true); assignedTable->setSortingEnabled(true); viewer->setBoundaryColours(*boundaryColours); assignmentTabs->setTabText(0, QString("Unassigned (%1)").arg(boundaryTable->rowCount())); assignmentTabs->setTabText(1, QString("Assigned (%1)").arg(assignedTable->rowCount()));
     for(int r=0;r<patchList->rowCount();++r) { int count=0; const QString patch=patchList->item(r,0)->text(); for(int a=0;a<assignedTable->rowCount();++a) if(assignedTable->item(a,2)->text()==patch) ++count; patchList->item(r,1)->setText(QString::number(count)); }
     statusBar()->showMessage(QString("Assigned/reassigned %1 face(s) to patch '%2'.").arg(rows.size()+assignedRows.size()).arg(name));
@@ -282,8 +324,13 @@ MainWindow::MainWindow() {
     for(int r=0;r<patchList->rowCount();++r) if(patchList->item(r,0)->text()==name) { QMessageBox::warning(this,"Patch creation","That patch already exists."); return; }
     const int r=patchList->rowCount(); patchList->insertRow(r); patchList->setItem(r,0,cell(name)); patchList->setItem(r,1,cell("0")); patchName->addItem(name); const int cr=conditionTable->rowCount(); conditionTable->insertRow(cr); conditionTable->setItem(cr,0,cell(name)); conditionTable->setItem(cr,1,cell("Not set")); conditionTable->setItem(cr,2,cell("—")); newPatch->clear();
   });
-  connect(setCondition, &QPushButton::clicked, this, [this, conditionTable, condition, assignedTable, inletU, inletV, outletP] {
-    const int r=conditionTable->currentRow(); if(r<0){QMessageBox::warning(this,"Patch condition","Select a patch row first.");return;} const QString patch=conditionTable->item(r,0)->text(), value=condition->currentText(); QString parameters="—"; if(value=="Velocity inlet")parameters=QString("u=%1 m/s, v=%2 m/s").arg(inletU->value()).arg(inletV->value()); else if(value=="Pressure outlet")parameters=QString("p=%1 Pa").arg(outletP->value()); else if(value=="Moving wall")parameters=QString("u=%1 m/s, v=%2 m/s").arg(inletU->value()).arg(inletV->value()); conditionTable->item(r,1)->setText(value);conditionTable->item(r,2)->setText(parameters); for(int a=0;a<assignedTable->rowCount();++a)if(assignedTable->item(a,2)->text()==patch)assignedTable->item(a,3)->setText(value+" ("+parameters+")"); statusBar()->showMessage("Condition assigned to patch '"+patch+"'.");
+  connect(setCondition,&QPushButton::clicked,this,[this,conditionTable,velocityType,pressureType,assignedTable,inletU,inletV,outletP]{
+    const int row=conditionTable->currentRow();if(row<0){QMessageBox::warning(this,"Patch conditions","Select a patch row first.");return;}
+    const PatchConditions bc{velocityType->currentIndex()==0,pressureType->currentIndex()==0,inletU->value(),inletV->value(),outletP->value()};
+    conditionTable->item(row,1)->setText(bc.types());conditionTable->item(row,2)->setText(bc.values());
+    const QString name=conditionTable->item(row,0)->text();
+    for(int r=0;r<assignedTable->rowCount();++r)if(assignedTable->item(r,2)->text()==name)assignedTable->item(r,3)->setText(bc.types()+" ("+bc.values()+")");
+    statusBar()->showMessage("Boundary conditions assigned to patch '"+name+"'.");
   });
   connect(validateCase, &QPushButton::clicked, this, [this, boundaryTable, assignedTable, conditionTable, dt, outputInterval, tolerance] { QStringList errors; if(boundaryTable->rowCount())errors<<QString("%1 external faces have no patch.").arg(boundaryTable->rowCount()); for(int r=0;r<conditionTable->rowCount();++r)if(conditionTable->item(r,1)->text()=="Not set")errors<<("Patch '"+conditionTable->item(r,0)->text()+"' has no boundary condition."); if(dt->value()<=0||outputInterval->value()<=0||tolerance->value()<=0)errors<<"Solver controls must be positive."; if(errors.empty())QMessageBox::information(this,"Case validation",QString("Case is structurally ready for a solver run (%1 assigned faces).").arg(assignedTable->rowCount()));else QMessageBox::warning(this,"Case validation",errors.join('\n')); });
   connect(cancelSimulation,&QPushButton::clicked,this,[this,cancelRequested]{cancelRequested->store(true);statusBar()->showMessage("Cancellation requested; stopping after the current time step.");});
@@ -299,7 +346,7 @@ MainWindow::MainWindow() {
     };
     savedFields->clear();savedStep->clear();
     try { cfd::BoundarySet bcs; std::vector<std::pair<QString,cfd::BoundaryPatch>> patches; auto patchFor=[&](const QString& name)->cfd::BoundaryPatch&{for(auto& item:patches)if(item.first==name)return item.second;patches.emplace_back(name,cfd::BoundaryPatch{name.toStdString(),{},{cfd::BCType::ZeroGradient,0},{cfd::BCType::ZeroGradient,0},{cfd::BCType::ZeroGradient,0}});return patches.back().second;};
-      for(int r=0;r<assignedTable->rowCount();++r){const int cellId=assignedTable->item(r,0)->text().toInt();const QString side=assignedTable->item(r,1)->text();const QString patch=assignedTable->item(r,2)->text();const QString spec=assignedTable->item(r,3)->text();auto& p=patchFor(patch);const int q=side=="West"?0:side=="East"?1:side=="South"?2:3;p.faces.push_back({cellId,static_cast<cfd::Direction>(q)});if(spec.startsWith("No-slip")){p.u={cfd::BCType::FixedValue,0};p.v={cfd::BCType::FixedValue,0};}else if(spec.startsWith("Velocity inlet")){QRegularExpression number("[-+]?[0-9]*\\.?[0-9]+");auto m=number.globalMatch(spec);double u=0,v=0;if(m.hasNext())u=m.next().captured().toDouble();if(m.hasNext())v=m.next().captured().toDouble();p.u={cfd::BCType::FixedValue,u};p.v={cfd::BCType::FixedValue,v};}else if(spec.startsWith("Pressure outlet")){QRegularExpression number("[-+]?[0-9]*\\.?[0-9]+");auto m=number.match(spec);p.p={cfd::BCType::FixedValue,m.hasMatch()?m.captured().toDouble():0};}else if(spec.startsWith("Moving wall")){p.u={cfd::BCType::FixedValue,0};p.v={cfd::BCType::FixedValue,0};}}
+      for(int r=0;r<assignedTable->rowCount();++r){const int cellId=assignedTable->item(r,0)->text().toInt();const QString side=assignedTable->item(r,1)->text();const QString patch=assignedTable->item(r,2)->text();const QString spec=assignedTable->item(r,3)->text();auto& p=patchFor(patch);const int q=side=="West"?0:side=="East"?1:side=="South"?2:3;p.faces.push_back({cellId,static_cast<cfd::Direction>(q)});if(spec=="Not set")throw std::runtime_error("Assign velocity and pressure boundary types to every patch first.");const auto bc=parsePatchConditions(spec);p.u={bc.fixedVelocity?cfd::BCType::FixedValue:cfd::BCType::ZeroGradient,bc.u};p.v={bc.fixedVelocity?cfd::BCType::FixedValue:cfd::BCType::ZeroGradient,bc.v};p.p={bc.fixedPressure?cfd::BCType::FixedValue:cfd::BCType::ZeroGradient,bc.p};}
       for(auto& item:patches)bcs.add(std::move(item.second));cfd::Fluid fluid{density->value(),viscosity->value()};cfd::SolverControls controls;controls.dt=dt->value();controls.endTime=dt->value()*iterations->value();controls.continuityTolerance=tolerance->value();controls.maxSteps=iterations->value();controls.maxLinearIterations=linearIterations->value();controls.linearTolerance=1e-6;produced.emplace(**currentMesh,initialP->value(),initialU->value(),initialV->value());cfd::NavierStokesSolver solver(**currentMesh,bcs,fluid,controls);log_->clear();solver.run(*produced,[&,this](const cfd::Fields& f,const cfd::Diagnostics& d){lastStep=d.step;lastTime=d.time;lastCompleted=f;if(d.step%outputInterval->value()==0)retain(f,d.step,d.time);log_->append(QString("step %1  t=%2  du=%3  dv=%4  div=%5  mass=%6  Co=%7").arg(d.step).arg(d.time).arg(d.uResidual).arg(d.vResidual).arg(d.maxDivergence).arg(d.massImbalance).arg(d.courant));QCoreApplication::processEvents(QEventLoop::AllEvents,10);},cancelRequested.get());const bool cancelled=cancelRequested->load();if(lastStep>0)retain(*produced,lastStep,lastTime);*latestFields=std::move(*produced);runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);if(cancelled)QMessageBox::information(this,"Simulation cancelled","The run was cancelled. The latest partial pressure and velocity fields are available in Results.");else QMessageBox::information(this,"Simulation complete","Latest pressure and velocity fields are available in Results.");
     }catch(const std::exception& e){if(lastCompleted){retain(*lastCompleted,lastStep,lastTime);*latestFields=std::move(*lastCompleted);}runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);QMessageBox::warning(this,"Simulation stopped",QString("%1\n\nThe latest partial field state has been retained and can be viewed in Results.").arg(e.what()));}
   });
@@ -331,6 +378,8 @@ MainWindow::MainWindow() {
     }root["results"]=results;QSaveFile file(path);if(!file.open(QIODevice::WriteOnly)||file.write(QJsonDocument(root).toJson())<0||!file.commit()){QMessageBox::critical(this,"Save case","Could not save project: "+file.errorString());return false;}return true;
   };
   auto* fileMenu=menuBar()->addMenu("File"); auto* newCase=fileMenu->addAction("New"); auto* openCase=fileMenu->addAction("Open case…"); auto* saveCase=fileMenu->addAction("Save"); auto* saveAsCase=fileMenu->addAction("Save As…");
+  auto* windowsMenu=menuBar()->addMenu("Windows");
+  for(auto* dock:{left,geometryDock,meshDock,fluidDock,boundaryDock,initialDock,solverDock,resultsDock,bottom})windowsMenu->addAction(dock->toggleViewAction());
   connect(newCase,&QAction::triggered,this,[this,table,dx,dy,density,viscosity,initialU,initialV,initialP,dt,outputInterval,tolerance,iterations,linearIterations,patchList,conditionTable,assignedTable,boundaryTable,assignmentTabs,patchName,currentMesh,latestFields,savedFields,savedStep,boundaryColours,viewer,currentCasePath]{
     table->setRowCount(0); dx->setValue(.01); dy->setValue(.01);
     density->setValue(1000); viscosity->setValue(1e-6); initialU->setValue(0); initialV->setValue(0); initialP->setValue(0);
@@ -353,7 +402,9 @@ MainWindow::MainWindow() {
         savedFields->push_back({step,time,std::move(f)});savedStep->addItem(QString("Step %1 — t=%2 s").arg(step).arg(time,0,'g',12));
       }
       if(!savedFields->empty()){*latestFields=savedFields->back().fields;savedStep->setCurrentIndex(savedStep->count()-1);}
-      viewer->setMesh(mesh);boundaryTable->setSortingEnabled(false);assignedTable->setSortingEnabled(false);boundaryTable->setRowCount(0);assignedTable->setRowCount(0);boundaryColours->clear();const auto saved=root.value("boundaryFaces").toArray();QHash<QString,QJsonObject> savedFaces;for(const auto value:saved){const auto f=value.toObject();savedFaces.insert(QString::number(f.value("cell").toInt())+":"+f.value("face").toString(),f);}const std::array<QColor,8> palette{QColor("#E6194B"),QColor("#3CB44B"),QColor("#4363D8"),QColor("#F58231"),QColor("#911EB4"),QColor("#42D4F4"),QColor("#F032E6"),QColor("#BFEF45")};for(const auto& face:mesh.externalFaces()){const QString side=face.direction==cfd::Direction::West?"West":face.direction==cfd::Direction::East?"East":face.direction==cfd::Direction::South?"South":"North";const QString key=QString::number(face.cell)+":"+side;const int q=static_cast<int>(face.direction);if(savedFaces.contains(key)){const auto f=savedFaces.value(key);const int r=assignedTable->rowCount();assignedTable->insertRow(r);assignedTable->setItem(r,0,new NumericItem(face.cell));assignedTable->setItem(r,1,cell(side));assignedTable->setItem(r,2,cell(f.value("patch").toString()));assignedTable->setItem(r,3,cell(f.value("condition").toString()));int index=0;for(int x=0;x<patchList->rowCount();++x)if(patchList->item(x,0)->text()==f.value("patch").toString())index=x;(*boundaryColours)[face.cell*4+q]=palette[index%palette.size()];}else{const int r=boundaryTable->rowCount();boundaryTable->insertRow(r);boundaryTable->setItem(r,0,new NumericItem(face.cell));boundaryTable->setItem(r,1,cell(side));boundaryTable->setItem(r,2,cell("Unassigned"));boundaryTable->setItem(r,3,cell("Unassigned"));}}for(int r=0;r<patchList->rowCount();++r){int n=0;for(int a=0;a<assignedTable->rowCount();++a)if(assignedTable->item(a,2)->text()==patchList->item(r,0)->text())++n;patchList->item(r,1)->setText(QString::number(n));}boundaryTable->setSortingEnabled(true);assignedTable->setSortingEnabled(true);viewer->setBoundaryColours(*boundaryColours);assignmentTabs->setTabText(0,QString("Unassigned (%1)").arg(boundaryTable->rowCount()));assignmentTabs->setTabText(1,QString("Assigned (%1)").arg(assignedTable->rowCount()));*currentCasePath=path;setWindowTitle("CFD2D — "+QFileInfo(path).fileName());statusBar()->showMessage("Opened case "+path);}catch(const std::exception& e){QMessageBox::critical(this,"Open case",e.what());}
+      viewer->setMesh(mesh);boundaryTable->setSortingEnabled(false);assignedTable->setSortingEnabled(false);boundaryTable->setRowCount(0);assignedTable->setRowCount(0);boundaryColours->clear();const auto saved=root.value("boundaryFaces").toArray();QHash<QString,QJsonObject> savedFaces;for(const auto value:saved){const auto f=value.toObject();savedFaces.insert(QString::number(f.value("cell").toInt())+":"+f.value("face").toString(),f);}const std::array<QColor,8> palette{QColor("#E6194B"),QColor("#3CB44B"),QColor("#4363D8"),QColor("#F58231"),QColor("#911EB4"),QColor("#42D4F4"),QColor("#F032E6"),QColor("#BFEF45")};for(const auto& face:mesh.externalFaces()){const QString side=face.direction==cfd::Direction::West?"West":face.direction==cfd::Direction::East?"East":face.direction==cfd::Direction::South?"South":"North";const QString key=QString::number(face.cell)+":"+side;const int q=static_cast<int>(face.direction);if(savedFaces.contains(key)){const auto f=savedFaces.value(key);const int r=assignedTable->rowCount();assignedTable->insertRow(r);assignedTable->setItem(r,0,new NumericItem(face.cell));assignedTable->setItem(r,1,cell(side));assignedTable->setItem(r,2,cell(f.value("patch").toString()));assignedTable->setItem(r,3,cell(f.value("condition").toString()));int index=0;for(int x=0;x<patchList->rowCount();++x)if(patchList->item(x,0)->text()==f.value("patch").toString())index=x;(*boundaryColours)[face.cell*4+q]=palette[index%palette.size()];}else{const int r=boundaryTable->rowCount();boundaryTable->insertRow(r);boundaryTable->setItem(r,0,new NumericItem(face.cell));boundaryTable->setItem(r,1,cell(side));boundaryTable->setItem(r,2,cell("Unassigned"));boundaryTable->setItem(r,3,cell("Unassigned"));}}for(int r=0;r<patchList->rowCount();++r){int n=0;for(int a=0;a<assignedTable->rowCount();++a)if(assignedTable->item(a,2)->text()==patchList->item(r,0)->text())++n;patchList->item(r,1)->setText(QString::number(n));}boundaryTable->setSortingEnabled(true);assignedTable->setSortingEnabled(true);viewer->setBoundaryColours(*boundaryColours);assignmentTabs->setTabText(0,QString("Unassigned (%1)").arg(boundaryTable->rowCount()));assignmentTabs->setTabText(1,QString("Assigned (%1)").arg(assignedTable->rowCount()));for(int r=0;r<conditionTable->rowCount();++r){if(conditionTable->item(r,1)->text()=="Not set")continue;const auto bc=parsePatchConditions(conditionTable->item(r,1)->text()+" ("+conditionTable->item(r,2)->text()+")");conditionTable->item(r,1)->setText(bc.types());conditionTable->item(r,2)->setText(bc.values());}
+      for(int r=0;r<assignedTable->rowCount();++r){if(assignedTable->item(r,3)->text()=="Not set")continue;const auto bc=parsePatchConditions(assignedTable->item(r,3)->text());assignedTable->item(r,3)->setText(bc.types()+" ("+bc.values()+")");}
+      *currentCasePath=path;setWindowTitle("CFD2D — "+QFileInfo(path).fileName());statusBar()->showMessage("Opened case "+path);}catch(const std::exception& e){QMessageBox::critical(this,"Open case",e.what());}
   });
   connect(saveCase,&QAction::triggered,this,[this,currentCasePath,saveProject,saveAsCase]{
     if(currentCasePath->isEmpty()){saveAsCase->trigger();return;}
