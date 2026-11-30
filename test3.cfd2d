@@ -21700,7 +21700,7 @@
         }
     ],
     "solver": {
-        "continuityTolerance": 1e-07,
+        "continuityTolerance": 0.001,
         "dt": 0.005,
         "maxPressureIterations": 300,
         "maxSteps": 120,
