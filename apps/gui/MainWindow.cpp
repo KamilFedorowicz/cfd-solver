@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QStatusBar>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QLineEdit>
 #include <QTabWidget>
 #include <QItemSelectionModel>
@@ -40,6 +41,7 @@
 #include <memory>
 #include <unordered_set>
 #include <functional>
+#include <limits>
 
 namespace {
 QTableWidgetItem* cell(const QString& value) { return new QTableWidgetItem(value); }
@@ -87,6 +89,58 @@ void addBlockRow(QTableWidget* table) {
   table->setItem(row, 1, cell("0.0")); table->setItem(row, 2, cell("0.0"));
   table->setItem(row, 3, cell("1.0")); table->setItem(row, 4, cell("1.0"));
 }
+
+class ResidualPlot final : public QWidget {
+public:
+  explicit ResidualPlot(QWidget* parent=nullptr) : QWidget(parent) { setMinimumSize(300, 180); }
+  void clear() { points_.clear(); update(); }
+  void setSeriesVisible(int series, bool visible) { visible_[series]=visible; update(); }
+  void append(int step, double u, double v, double divergence) {
+    points_.push_back({step, u, v, divergence}); update();
+  }
+protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter p(this); p.fillRect(rect(), QColor(35,39,45)); p.setRenderHint(QPainter::Antialiasing);
+    const QRectF graph(75, 30, std::max(1, width()-95), std::max(1, height()-75));
+    p.setPen(Qt::white);
+    if(points_.empty()) { p.drawText(graph, Qt::AlignCenter, "Run a simulation to display residuals."); return; }
+    double low=std::numeric_limits<double>::infinity(), high=-low;
+    for(const auto& point:points_) {
+      const double values[]={point.u,point.v,point.divergence};
+      for(int series=0;series<3;++series) {
+        const double value=values[series];
+        if(visible_[series] && std::isfinite(value) && value>0) { const double exponent=std::log10(value); low=std::min(low,exponent); high=std::max(high,exponent); }
+      }
+    }
+    if(!std::isfinite(low)) { p.drawText(graph,Qt::AlignCenter,"No positive values in the selected residuals."); return; }
+    low=std::floor(low); high=std::ceil(high); if(high<=low) high=low+1;
+    p.setPen(QColor(110,115,120)); p.drawRect(graph);
+    for(int tick=0;tick<=4;++tick) {
+      const double exponent=high-(high-low)*tick/4.0, y=graph.top()+graph.height()*tick/4.0;
+      p.drawLine(QPointF(graph.left(),y),QPointF(graph.right(),y));
+      p.setPen(Qt::white); p.drawText(QRectF(0,y-8,graph.left()-6,16),Qt::AlignRight|Qt::AlignVCenter,QString::number(std::pow(10.0,exponent),'e',1)); p.setPen(QColor(110,115,120));
+    }
+    const int first=points_.front().step,last=points_.back().step;
+    p.setPen(Qt::white); p.drawText(QRectF(graph.left(),graph.bottom()+5,graph.width(),20),Qt::AlignCenter,QString("Time step (%1 to %2)").arg(first).arg(last));
+    for(int series=0;series<3;++series) {
+      if(!visible_[series]) continue;
+      p.setPen(QPen(series==0?QColor(255,165,0):series==1?QColor(0,220,255):QColor(100,230,100),1.5));
+      bool previousValid=false; QPointF previous;
+      for(const auto& point:points_) {
+        const double value=series==0?point.u:series==1?point.v:point.divergence;
+        if(!std::isfinite(value)||value<=0) { previousValid=false; continue; }
+        const double x=graph.left()+graph.width()*(last==first?0.5:double(point.step-first)/(last-first));
+        const double y=graph.bottom()-graph.height()*(std::log10(value)-low)/(high-low);
+        const QPointF current(x,y); if(previousValid) p.drawLine(previous,current); else p.drawPoint(current);
+        previous=current; previousValid=true;
+      }
+    }
+  }
+private:
+  struct Point { int step; double u,v,divergence; };
+  std::vector<Point> points_;
+  bool visible_[3]{true,true,true};
+};
 
 class MeshLegend final : public QWidget {
 public:
@@ -276,6 +330,22 @@ MainWindow::MainWindow() {
     viewer->resetScalarRange();syncScale();
   });
   auto* bottom = new QDockWidget("Solver log", this); log_ = new QTextEdit; log_->setReadOnly(true); bottom->setWidget(log_); addDockWidget(Qt::BottomDockWidgetArea, bottom);
+  auto* residualDock = new QDockWidget("Residual plot", this);
+  auto* residualPanel = new QWidget; auto* residualLayout = new QVBoxLayout(residualPanel);
+  auto* residualLegend = new QHBoxLayout;
+  auto* residualPlot = new ResidualPlot;
+  const char* residualNames[] = {"du", "dv", "Maximum divergence"};
+  const char* residualColours[] = {"#ffa500", "#00dcff", "#64e664"};
+  for(int series=0;series<3;++series) {
+    auto* check = new QCheckBox(residualNames[series]); check->setChecked(true);
+    auto* swatch = new QLabel; swatch->setFixedSize(20, 4);
+    swatch->setStyleSheet(QString("background-color: %1;").arg(residualColours[series]));
+    residualLegend->addWidget(swatch); residualLegend->addWidget(check);
+    connect(check,&QCheckBox::toggled,residualPlot,[residualPlot,series](bool checked){residualPlot->setSeriesVisible(series,checked);});
+  }
+  residualLegend->addStretch(); residualLayout->addLayout(residualLegend); residualLayout->addWidget(residualPlot);
+  residualDock->setWidget(residualPanel);
+  addDockWidget(Qt::BottomDockWidgetArea, residualDock);
   connect(add, &QPushButton::clicked, this, [table] { addBlockRow(table); });
   connect(clearFaceSelection, &QPushButton::clicked, viewer, &MeshView::clearFaceSelection);
   connect(zoomIn, &QPushButton::clicked, viewer, &MeshView::zoomIn); connect(zoomOut, &QPushButton::clicked, viewer, &MeshView::zoomOut); connect(zoomReset, &QPushButton::clicked, viewer, &MeshView::resetView);
@@ -345,7 +415,7 @@ MainWindow::MainWindow() {
   });
   connect(validateCase, &QPushButton::clicked, this, [this, boundaryTable, assignedTable, conditionTable, dt, outputInterval, tolerance] { QStringList errors; if(boundaryTable->rowCount())errors<<QString("%1 external faces have no patch.").arg(boundaryTable->rowCount()); for(int r=0;r<conditionTable->rowCount();++r)if(conditionTable->item(r,1)->text()=="Not set")errors<<("Patch '"+conditionTable->item(r,0)->text()+"' has no boundary condition."); if(dt->value()<=0||outputInterval->value()<=0||tolerance->value()<=0)errors<<"Solver controls must be positive."; if(errors.empty())QMessageBox::information(this,"Case validation",QString("Case is structurally ready for a solver run (%1 assigned faces).").arg(assignedTable->rowCount()));else QMessageBox::warning(this,"Case validation",errors.join('\n')); });
   connect(cancelSimulation,&QPushButton::clicked,this,[this,cancelRequested]{cancelRequested->store(true);statusBar()->showMessage("Cancellation requested; stopping after the current time step.");});
-  connect(runSimulation, &QPushButton::clicked, this, [this, currentMesh, latestFields, boundaryTable, assignedTable, density, viscosity, dt, outputInterval, tolerance, iterations, linearIterations, initialU, initialV, initialP, runSimulation, cancelSimulation, cancelRequested, savedFields, savedStep, startMode, resumeStep] {
+  connect(runSimulation, &QPushButton::clicked, this, [this, currentMesh, latestFields, boundaryTable, assignedTable, density, viscosity, dt, outputInterval, tolerance, iterations, linearIterations, initialU, initialV, initialP, runSimulation, cancelSimulation, cancelRequested, savedFields, savedStep, startMode, resumeStep, residualPlot] {
     if(!*currentMesh){QMessageBox::warning(this,"Run simulation","Generate a mesh first.");return;} if(boundaryTable->rowCount()){QMessageBox::warning(this,"Run simulation","Assign every external face to a patch first.");return;}
     cancelRequested->store(false);runSimulation->setEnabled(false);cancelSimulation->setEnabled(true);std::optional<cfd::Fields> produced, lastCompleted;
     const int resumeIndex=startMode->currentIndex()==1?resumeStep->currentIndex():-1;
@@ -362,7 +432,7 @@ MainWindow::MainWindow() {
     };
     try { cfd::BoundarySet bcs; std::vector<std::pair<QString,cfd::BoundaryPatch>> patches; auto patchFor=[&](const QString& name)->cfd::BoundaryPatch&{for(auto& item:patches)if(item.first==name)return item.second;patches.emplace_back(name,cfd::BoundaryPatch{name.toStdString(),{},{cfd::BCType::ZeroGradient,0},{cfd::BCType::ZeroGradient,0},{cfd::BCType::ZeroGradient,0}});return patches.back().second;};
       for(int r=0;r<assignedTable->rowCount();++r){const int cellId=assignedTable->item(r,0)->text().toInt();const QString side=assignedTable->item(r,1)->text();const QString patch=assignedTable->item(r,2)->text();const QString spec=assignedTable->item(r,3)->text();auto& p=patchFor(patch);const int q=side=="West"?0:side=="East"?1:side=="South"?2:3;p.faces.push_back({cellId,static_cast<cfd::Direction>(q)});if(spec=="Not set")throw std::runtime_error("Assign velocity and pressure boundary types to every patch first.");const auto bc=parsePatchConditions(spec);p.u={bc.fixedVelocity?cfd::BCType::FixedValue:cfd::BCType::ZeroGradient,bc.u};p.v={bc.fixedVelocity?cfd::BCType::FixedValue:cfd::BCType::ZeroGradient,bc.v};p.p={bc.fixedPressure?cfd::BCType::FixedValue:cfd::BCType::ZeroGradient,bc.p};}
-      for(auto& item:patches)bcs.add(std::move(item.second));cfd::Fluid fluid{density->value(),viscosity->value()};cfd::SolverControls controls;controls.dt=dt->value();controls.endTime=dt->value()*iterations->value();controls.continuityTolerance=tolerance->value();controls.maxSteps=iterations->value();controls.maxLinearIterations=linearIterations->value();controls.linearTolerance=1e-6;if(resumeIndex>=0) { produced=savedFields->at(resumeIndex).fields; savedFields->erase(savedFields->begin()+resumeIndex+1,savedFields->end()); while(savedStep->count()>resumeIndex+1)savedStep->removeItem(savedStep->count()-1); } else { produced.emplace(**currentMesh,initialP->value(),initialU->value(),initialV->value()); savedFields->clear(); savedStep->clear(); }cfd::NavierStokesSolver solver(**currentMesh,bcs,fluid,controls);log_->clear();solver.run(*produced,[&,this](const cfd::Fields& f,const cfd::Diagnostics& d){lastStep=startStep+d.step;lastTime=startTime+d.time;lastCompleted=f;if(d.step%outputInterval->value()==0)retain(f,lastStep,lastTime);log_->append(QString("step %1  t=%2  du=%3  dv=%4  div=%5  mass=%6  Co=%7").arg(lastStep).arg(lastTime).arg(d.uResidual).arg(d.vResidual).arg(d.maxDivergence).arg(d.massImbalance).arg(d.courant));QCoreApplication::processEvents(QEventLoop::AllEvents,10);},cancelRequested.get());const bool cancelled=cancelRequested->load();if(lastStep>startStep)retain(*produced,lastStep,lastTime);*latestFields=std::move(*produced);runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);if(cancelled)QMessageBox::information(this,"Simulation cancelled","The run was cancelled. The latest partial pressure and velocity fields are available in Results.");else QMessageBox::information(this,"Simulation complete","Latest pressure and velocity fields are available in Results.");
+      for(auto& item:patches)bcs.add(std::move(item.second));cfd::Fluid fluid{density->value(),viscosity->value()};cfd::SolverControls controls;controls.dt=dt->value();controls.endTime=dt->value()*iterations->value();controls.continuityTolerance=tolerance->value();controls.maxSteps=iterations->value();controls.maxLinearIterations=linearIterations->value();controls.linearTolerance=1e-6;if(resumeIndex>=0) { produced=savedFields->at(resumeIndex).fields; savedFields->erase(savedFields->begin()+resumeIndex+1,savedFields->end()); while(savedStep->count()>resumeIndex+1)savedStep->removeItem(savedStep->count()-1); } else { produced.emplace(**currentMesh,initialP->value(),initialU->value(),initialV->value()); savedFields->clear(); savedStep->clear(); }cfd::NavierStokesSolver solver(**currentMesh,bcs,fluid,controls);log_->clear();residualPlot->clear();solver.run(*produced,[&,this](const cfd::Fields& f,const cfd::Diagnostics& d){lastStep=startStep+d.step;lastTime=startTime+d.time;lastCompleted=f;residualPlot->append(lastStep,d.uResidual,d.vResidual,d.maxDivergence);if(d.step%outputInterval->value()==0)retain(f,lastStep,lastTime);log_->append(QString("step %1  t=%2  du=%3  dv=%4  div=%5  mass=%6  Co=%7").arg(lastStep).arg(lastTime).arg(d.uResidual).arg(d.vResidual).arg(d.maxDivergence).arg(d.massImbalance).arg(d.courant));QCoreApplication::processEvents(QEventLoop::AllEvents,10);},cancelRequested.get());const bool cancelled=cancelRequested->load();if(lastStep>startStep)retain(*produced,lastStep,lastTime);*latestFields=std::move(*produced);runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);if(cancelled)QMessageBox::information(this,"Simulation cancelled","The run was cancelled. The latest partial pressure and velocity fields are available in Results.");else QMessageBox::information(this,"Simulation complete","Latest pressure and velocity fields are available in Results.");
     }catch(const std::exception& e){if(lastCompleted){retain(*lastCompleted,lastStep,lastTime);*latestFields=std::move(*lastCompleted);}runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);QMessageBox::warning(this,"Simulation stopped",QString("%1\n\nThe latest partial field state has been retained and can be viewed in Results.").arg(e.what()));}
   });
   connect(showResult, &QPushButton::clicked, this, [this, savedFields, savedStep, viewer, resultVariable, syncScale] { const int index=savedStep->currentIndex();if(index<0||index>=static_cast<int>(savedFields->size())){QMessageBox::warning(this,"Results","Run a simulation or open a case containing saved results first.");return;}const auto& f=savedFields->at(index).fields;const QString variable=resultVariable->currentText();std::vector<double> values; if(variable=="Pressure")values=f.p;else if(variable=="U velocity")values=f.u;else if(variable=="V velocity")values=f.v;else{values.resize(f.u.size());for(size_t i=0;i<values.size();++i)values[i]=std::hypot(f.u[i],f.v[i]);}viewer->setScalarField(std::move(values),variable);syncScale(); });
@@ -394,7 +464,7 @@ MainWindow::MainWindow() {
   };
   auto* fileMenu=menuBar()->addMenu("File"); auto* newCase=fileMenu->addAction("New"); auto* openCase=fileMenu->addAction("Open case…"); auto* saveCase=fileMenu->addAction("Save"); auto* saveAsCase=fileMenu->addAction("Save As…");
   auto* windowsMenu=menuBar()->addMenu("Windows");
-  for(auto* dock:{left,geometryDock,meshDock,fluidDock,boundaryDock,initialDock,solverDock,resultsDock,bottom})windowsMenu->addAction(dock->toggleViewAction());
+  for(auto* dock:{left,geometryDock,meshDock,fluidDock,boundaryDock,initialDock,solverDock,resultsDock,bottom,residualDock})windowsMenu->addAction(dock->toggleViewAction());
   connect(newCase,&QAction::triggered,this,[this,table,dx,dy,density,viscosity,initialU,initialV,initialP,dt,outputInterval,tolerance,iterations,linearIterations,patchList,conditionTable,assignedTable,boundaryTable,assignmentTabs,patchName,currentMesh,latestFields,savedFields,savedStep,boundaryColours,viewer,currentCasePath]{
     table->setRowCount(0); dx->setValue(.01); dy->setValue(.01);
     density->setValue(1000); viscosity->setValue(1e-6); initialU->setValue(0); initialV->setValue(0); initialP->setValue(0);
