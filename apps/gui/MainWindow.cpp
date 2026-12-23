@@ -101,7 +101,7 @@ public:
 protected:
   void paintEvent(QPaintEvent*) override {
     QPainter p(this); p.fillRect(rect(), QColor(35,39,45)); p.setRenderHint(QPainter::Antialiasing);
-    const QRectF graph(75, 30, std::max(1, width()-95), std::max(1, height()-75));
+    const QRectF graph(75, 30, std::max(1, width()-105), std::max(1, height()-90));
     p.setPen(Qt::white);
     if(points_.empty()) { p.drawText(graph, Qt::AlignCenter, "Run a simulation to display residuals."); return; }
     double low=std::numeric_limits<double>::infinity(), high=-low;
@@ -121,7 +121,18 @@ protected:
       p.setPen(Qt::white); p.drawText(QRectF(0,y-8,graph.left()-6,16),Qt::AlignRight|Qt::AlignVCenter,QString::number(std::pow(10.0,exponent),'e',1)); p.setPen(QColor(110,115,120));
     }
     const int first=points_.front().step,last=points_.back().step;
-    p.setPen(Qt::white); p.drawText(QRectF(graph.left(),graph.bottom()+5,graph.width(),20),Qt::AlignCenter,QString("Time step (%1 to %2)").arg(first).arg(last));
+    const int labelWidth=std::max(p.fontMetrics().horizontalAdvance(QString::number(first)),
+                                 p.fontMetrics().horizontalAdvance(QString::number(last)))+16;
+    const int intervals=std::min(last-first,std::max(1,int(graph.width()/labelWidth)));
+    for(int tick=0;tick<=intervals;++tick) {
+      const int step=intervals==0?first:first+int(std::lround(double(last-first)*tick/intervals));
+      const double x=graph.left()+graph.width()*(last==first?0.5:double(step-first)/(last-first));
+      p.setPen(QColor(65,70,78)); p.drawLine(QPointF(x,graph.top()),QPointF(x,graph.bottom()));
+      p.setPen(Qt::white); p.drawLine(QPointF(x,graph.bottom()),QPointF(x,graph.bottom()+5));
+      const double left=std::clamp(x-labelWidth/2.0,0.0,double(width()-labelWidth));
+      p.drawText(QRectF(left,graph.bottom()+7,labelWidth,20),Qt::AlignCenter,QString::number(step));
+    }
+    p.setPen(Qt::white); p.drawText(QRectF(graph.left(),graph.bottom()+30,graph.width(),20),Qt::AlignCenter,"Time step");
     for(int series=0;series<3;++series) {
       if(!visible_[series]) continue;
       p.setPen(QPen(series==0?QColor(255,165,0):series==1?QColor(0,220,255):QColor(100,230,100),1.5));
@@ -158,8 +169,10 @@ public:
   void clearMesh() { mesh_.reset(); boundaryColours_.clear(); selectedFaces_.clear(); clearScalarField(); zoom_ = 1.0; pan_ = {}; update(); }
   void setBoundaryColours(std::unordered_map<int, QColor> colours) { boundaryColours_ = std::move(colours); for(auto it=selectedFaces_.begin();it!=selectedFaces_.end();) { if(boundaryColours_.contains(*it)) it=selectedFaces_.erase(it); else ++it; } update(); }
   void setScalarField(std::vector<double> values, QString name) { scalar_=std::move(values); scalarName_=std::move(name);const auto range=std::minmax_element(scalar_.begin(),scalar_.end());scalarLow_=*range.first;scalarHigh_=*range.second;const double magnitude=std::max({1.0,std::abs(scalarLow_),std::abs(scalarHigh_)});uniformScalar_=std::abs(scalarHigh_-scalarLow_)<1e-6*magnitude;legend_->setRange(scalarLow_,scalarHigh_);positionLegend();update(); }
-  void clearScalarField() { scalar_.clear(); scalarName_.clear();legend_->hide(); update(); }
+  void clearScalarField() { vectorU_.clear(); vectorV_.clear(); scalar_.clear(); scalarName_.clear();legend_->hide(); update(); }
   bool hasScalarField() const { return !scalar_.empty(); }
+  void setVelocityVectors(const std::vector<double>& u, const std::vector<double>& v) { vectorU_=u; vectorV_=v; update(); }
+  void configureVectors(bool visible, double size, int stride) { vectorsVisible_=visible; vectorSize_=size; vectorStride_=stride; update(); }
   double scaleMinimum() const { return scalarLow_; }
   double scaleMaximum() const { return scalarHigh_; }
   void setScalarRange(double low, double high) { scalarLow_=low;scalarHigh_=high;uniformScalar_=low==high;legend_->setRange(low,high);update(); }
@@ -191,6 +204,33 @@ protected:
     painter.setPen(QPen(QColor(95, 115, 130), 1));
     const double lo=scalarLow_,hi=scalarHigh_; for (int id = 0; id < mesh_->cellCount(); ++id) { const auto& c = mesh_->cell(id); QColor fill(45, 125, 180, 120); if(!scalar_.empty()){const double t=uniformScalar_?.5:std::clamp((scalar_[id]-lo)/(hi-lo),0.0,1.0);fill=QColor(int(255*t),int(255*(1-std::abs(2*t-1))),int(255*(1-t)));} else for (int q=0;q<4;++q) if (const auto it=boundaryColours_.find(id*4+q);it!=boundaryColours_.end()) { fill=it->second; fill.setAlpha(145); break; } painter.setBrush(fill); painter.setPen(QPen(QColor(95,115,130),1)); QRectF r(point(c.i, c.j + 1), point(c.i + 1, c.j)); painter.drawRect(r.normalized()); }
     for (const auto& face : mesh_->externalFaces()) { const auto& c = mesh_->cell(face.cell); const int key=face.cell*4+static_cast<int>(face.direction); const auto it=boundaryColours_.find(key); painter.setPen(QPen(selectedFaces_.contains(key)?Qt::white:(it==boundaryColours_.end()?QColor(255,193,7):it->second), selectedFaces_.contains(key)?4:2)); QPointF a, b; switch (face.direction) { case cfd::Direction::West: a=point(c.i,c.j); b=point(c.i,c.j+1); break; case cfd::Direction::East: a=point(c.i+1,c.j); b=point(c.i+1,c.j+1); break; case cfd::Direction::South: a=point(c.i,c.j); b=point(c.i+1,c.j); break; case cfd::Direction::North: a=point(c.i,c.j+1); b=point(c.i+1,c.j+1); break; } painter.drawLine(a,b); }
+    if(vectorsVisible_ && vectorU_.size()==static_cast<size_t>(mesh_->cellCount()) && vectorV_.size()==vectorU_.size()) {
+      double maxSpeed=0;
+      for(size_t k=0;k<vectorU_.size();++k) { const double speed=std::hypot(vectorU_[k],vectorV_[k]); if(std::isfinite(speed))maxSpeed=std::max(maxSpeed,speed); }
+      if(maxSpeed>0) {
+        painter.save(); painter.setRenderHint(QPainter::Antialiasing);
+        const double length=vectorSize_*scale*std::min(mesh_->dx(),mesh_->dy());
+        for(int k=0;k<mesh_->cellCount();++k) {
+          const auto& c=mesh_->cell(k);
+          if((c.i-minI)%vectorStride_ || (c.j-minJ)%vectorStride_)continue;
+          const double speed=std::hypot(vectorU_[k],vectorV_[k]);
+          if(!std::isfinite(speed)||speed==0)continue;
+          const QPointF centre=point(c.i+.5,c.j+.5);
+          const QPointF delta(length*vectorU_[k]/maxSpeed,-length*vectorV_[k]/maxSpeed);
+          const QPointF start=centre-delta*.5, end=centre+delta*.5;
+          const double arrowLength=std::hypot(delta.x(),delta.y());
+          const QPointF direction=delta/arrowLength, normal(-direction.y(),direction.x());
+          const double head=std::min(7.0,arrowLength*.3);
+          for(int pass=0;pass<2;++pass) {
+            painter.setPen(QPen(pass==0?Qt::black:Qt::white,pass==0?3.5:1.5,Qt::SolidLine,Qt::RoundCap));
+            painter.drawLine(start,end);
+            painter.drawLine(end,end-direction*head+normal*head*.5);
+            painter.drawLine(end,end-direction*head-normal*head*.5);
+          }
+        }
+        painter.restore();
+      }
+    }
     if (selecting_) { painter.setPen(QPen(Qt::white,1,Qt::DashLine)); painter.setBrush(QColor(255,255,255,30)); painter.drawRect(QRect(selectionStart_,selectionEnd_).normalized()); }
     painter.setPen(Qt::white); painter.drawText(12, 22, scalar_.empty()?QString("%1 active cells | scroll: zoom | drag: pan").arg(mesh_->cellCount()):QString("%1 | min=%2 max=%3").arg(scalarName_).arg(QString::number(lo,'f',5)).arg(QString::number(hi,'f',5)));
   }
@@ -223,7 +263,12 @@ protected:
     if(toggle&&nearestKey>=0){if(selectedFaces_.contains(nearestKey))selectedFaces_.erase(nearestKey);else selectedFaces_.insert(nearestKey);}
     selecting_=false; if(selectionHandler_)selectionHandler_({selectedFaces_.begin(),selectedFaces_.end()}); update();
   }
-private: void positionLegend(){if(legend_)legend_->setGeometry(width()-175,55,165,std::max(160,height()-125));} std::optional<cfd::CartesianMesh> mesh_; std::vector<double> scalar_; QString scalarName_; MeshLegend* legend_{}; double scalarLow_{},scalarHigh_{}; bool uniformScalar_{}; std::unordered_map<int,QColor> boundaryColours_; std::unordered_set<int> selectedFaces_; std::function<void(std::vector<int>)> selectionHandler_; bool selecting_{}; QPoint selectionStart_,selectionEnd_; double zoom_{1.0}; QPointF pan_; QPoint last_;
+private:
+  std::vector<double> vectorU_,vectorV_;
+  bool vectorsVisible_{false};
+  double vectorSize_{2.0};
+  int vectorStride_{1};
+  void positionLegend(){if(legend_)legend_->setGeometry(width()-175,55,165,std::max(160,height()-125));} std::optional<cfd::CartesianMesh> mesh_; std::vector<double> scalar_; QString scalarName_; MeshLegend* legend_{}; double scalarLow_{},scalarHigh_{}; bool uniformScalar_{}; std::unordered_map<int,QColor> boundaryColours_; std::unordered_set<int> selectedFaces_; std::function<void(std::vector<int>)> selectionHandler_; bool selecting_{}; QPoint selectionStart_,selectionEnd_; double zoom_{1.0}; QPointF pan_; QPoint last_;
 };
 
 }
@@ -313,6 +358,21 @@ MainWindow::MainWindow() {
   scaleForm->addRow("Colour scale minimum",scaleMinimum);scaleForm->addRow("Colour scale maximum",scaleMaximum);
   auto* applyScale=new QPushButton("Apply colour scale");auto* resetScale=new QPushButton("Reset to field min/max");
   scaleForm->addRow(applyScale);scaleForm->addRow(resetScale);resultsLayout->insertWidget(4,scaleControls);
+  auto* vectorControls=new QWidget; auto* vectorForm=new QFormLayout(vectorControls);
+  auto* showVectors=new QCheckBox("Show velocity vectors");
+  auto* vectorSize=new QDoubleSpinBox; vectorSize->setRange(.1,50); vectorSize->setValue(2); vectorSize->setSingleStep(.5);
+  auto* vectorStride=new QSpinBox; vectorStride->setRange(1,1000); vectorStride->setValue(1);
+  vectorForm->addRow(showVectors);
+  vectorForm->addRow("Arrow size (cell widths)",vectorSize);
+  vectorForm->addRow("Every N cells (each direction)",vectorStride);
+  vectorSize->setToolTip("Maximum arrow length in units of the smaller cell dimension. Other arrows scale with speed.");
+  resultsLayout->insertWidget(4,vectorControls);
+  auto updateVectors=[viewer,showVectors,vectorSize,vectorStride]{
+    viewer->configureVectors(showVectors->isChecked(),vectorSize->value(),vectorStride->value());
+  };
+  connect(showVectors,&QCheckBox::toggled,this,[updateVectors,showResult](bool checked){updateVectors();if(checked)showResult->click();});
+  connect(vectorSize,&QDoubleSpinBox::valueChanged,this,[updateVectors](double){updateVectors();});
+  connect(vectorStride,&QSpinBox::valueChanged,this,[updateVectors](int){updateVectors();});
   auto syncScale=[viewer,scaleMinimum,scaleMaximum]{
     scaleMinimum->setText(QString::number(viewer->scaleMinimum(),'f',5));
     scaleMaximum->setText(QString::number(viewer->scaleMaximum(),'f',5));
@@ -435,7 +495,7 @@ MainWindow::MainWindow() {
       for(auto& item:patches)bcs.add(std::move(item.second));cfd::Fluid fluid{density->value(),viscosity->value()};cfd::SolverControls controls;controls.dt=dt->value();controls.endTime=dt->value()*iterations->value();controls.continuityTolerance=tolerance->value();controls.maxSteps=iterations->value();controls.maxLinearIterations=linearIterations->value();controls.linearTolerance=1e-6;if(resumeIndex>=0) { produced=savedFields->at(resumeIndex).fields; savedFields->erase(savedFields->begin()+resumeIndex+1,savedFields->end()); while(savedStep->count()>resumeIndex+1)savedStep->removeItem(savedStep->count()-1); } else { produced.emplace(**currentMesh,initialP->value(),initialU->value(),initialV->value()); savedFields->clear(); savedStep->clear(); }cfd::NavierStokesSolver solver(**currentMesh,bcs,fluid,controls);log_->clear();residualPlot->clear();solver.run(*produced,[&,this](const cfd::Fields& f,const cfd::Diagnostics& d){lastStep=startStep+d.step;lastTime=startTime+d.time;lastCompleted=f;residualPlot->append(lastStep,d.uResidual,d.vResidual,d.maxDivergence);if(d.step%outputInterval->value()==0)retain(f,lastStep,lastTime);log_->append(QString("step %1  t=%2  du=%3  dv=%4  div=%5  mass=%6  Co=%7").arg(lastStep).arg(lastTime).arg(d.uResidual).arg(d.vResidual).arg(d.maxDivergence).arg(d.massImbalance).arg(d.courant));QCoreApplication::processEvents(QEventLoop::AllEvents,10);},cancelRequested.get());const bool cancelled=cancelRequested->load();if(lastStep>startStep)retain(*produced,lastStep,lastTime);*latestFields=std::move(*produced);runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);if(cancelled)QMessageBox::information(this,"Simulation cancelled","The run was cancelled. The latest partial pressure and velocity fields are available in Results.");else QMessageBox::information(this,"Simulation complete","Latest pressure and velocity fields are available in Results.");
     }catch(const std::exception& e){if(lastCompleted){retain(*lastCompleted,lastStep,lastTime);*latestFields=std::move(*lastCompleted);}runSimulation->setEnabled(true);cancelSimulation->setEnabled(false);QMessageBox::warning(this,"Simulation stopped",QString("%1\n\nThe latest partial field state has been retained and can be viewed in Results.").arg(e.what()));}
   });
-  connect(showResult, &QPushButton::clicked, this, [this, savedFields, savedStep, viewer, resultVariable, syncScale] { const int index=savedStep->currentIndex();if(index<0||index>=static_cast<int>(savedFields->size())){QMessageBox::warning(this,"Results","Run a simulation or open a case containing saved results first.");return;}const auto& f=savedFields->at(index).fields;const QString variable=resultVariable->currentText();std::vector<double> values; if(variable=="Pressure")values=f.p;else if(variable=="U velocity")values=f.u;else if(variable=="V velocity")values=f.v;else{values.resize(f.u.size());for(size_t i=0;i<values.size();++i)values[i]=std::hypot(f.u[i],f.v[i]);}viewer->setScalarField(std::move(values),variable);syncScale(); });
+  connect(showResult, &QPushButton::clicked, this, [this, savedFields, savedStep, viewer, resultVariable, syncScale] { const int index=savedStep->currentIndex();if(index<0||index>=static_cast<int>(savedFields->size())){QMessageBox::warning(this,"Results","Run a simulation or open a case containing saved results first.");return;}const auto& f=savedFields->at(index).fields;const QString variable=resultVariable->currentText();std::vector<double> values; if(variable=="Pressure")values=f.p;else if(variable=="U velocity")values=f.u;else if(variable=="V velocity")values=f.v;else{values.resize(f.u.size());for(size_t i=0;i<values.size();++i)values[i]=std::hypot(f.u[i],f.v[i]);}viewer->setVelocityVectors(f.u,f.v);viewer->setScalarField(std::move(values),variable);syncScale(); });
   viewer->setFaceSelectionHandler([this, boundaryTable, assignedTable](std::vector<int> selected) { auto select=[&](QTableWidget* table){table->clearSelection();int faces=0;for(int r=0;r<table->rowCount();++r){const auto* cellItem=table->item(r,0);const auto* faceItem=table->item(r,1);if(!cellItem||!faceItem)continue;const QString side=faceItem->text();const int direction=side=="West"?0:side=="East"?1:side=="South"?2:3;const int key=cellItem->text().toInt()*4+direction;if(std::find(selected.begin(),selected.end(),key)!=selected.end()){table->selectionModel()->select(table->model()->index(r,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);++faces;}}return faces;}; const int faces=select(boundaryTable)+select(assignedTable); statusBar()->showMessage(QString("Selected %1 external boundary face(s). You can reassign selected assigned faces directly.").arg(faces)); });
   connect(tree, &QTreeWidget::itemClicked, this, [this, geometryDock, meshDock, fluidDock, boundaryDock, initialDock, solverDock, resultsDock, viewer](QTreeWidgetItem* item, int) {
     const std::vector<QDockWidget*> docks{geometryDock, meshDock, fluidDock, boundaryDock, initialDock, solverDock, resultsDock};
