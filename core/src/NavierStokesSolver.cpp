@@ -18,6 +18,9 @@ NavierStokesSolver::NavierStokesSolver(const CartesianMesh &m,
   if (!e.empty())
     throw std::invalid_argument(e.front());
 }
+// Set the velocity normal to each exposed face (u on west/east, v on
+// south/north). Fixed velocity takes priority. With zero velocity gradient,
+// copy the adjacent face unless fixed pressure lets the projection set the flux.
 void NavierStokesSolver::applyVelocityBC(Fields &f) const {
   for (auto face : m_.externalFaces()) {
     const auto &c = m_.cell(face.cell);
@@ -54,6 +57,8 @@ void NavierStokesSolver::applyVelocityBC(Fields &f) const {
     }
   }
 }
+// Net outward volume flux divided by cell volume, per unit depth [1/s].
+// Adjacent cells share the same face velocity with opposite flux signs.
 double NavierStokesSolver::divergence(const Fields &f, int id) const {
   const auto &c = m_.cell(id);
   const int i = localI(m_, c), j = localJ(m_, c);
@@ -65,6 +70,9 @@ void NavierStokesSolver::run(
     const std::function<void(const Fields &, const Diagnostics &)> &report,
     std::atomic_bool *cancel) {
   const int n = m_.cellCount();
+  // Face arrays use local (i,j) indices across the entire bounding rectangle.
+  // Translate to mesh coordinates to check for fluid and find compact pressure
+  // indices. Missing cells include cut-outs inside a bend.
   auto active = [&](int i, int j) {
     return m_.cellId(i + m_.minI(), j + m_.minJ()) >= 0;
   };
@@ -84,10 +92,14 @@ void NavierStokesSolver::run(
       return first->value + second->value - inside;
     return inside;
   };
+  // Each pass advances one physical time step. The two momentum sweeps below
+  // both read the same old state and write provisional velocities into star.
   for (int step = 1; step <= c_.maxSteps && time < c_.endTime - 1e-14; ++step) {
     if (cancel && cancel->load())
       return;
     const double dt = std::min(c_.dt, c_.endTime - time);
+    // Start with a copy so faces skipped by the interior sweeps retain their
+    // previous values until boundary conditions are applied.
     Fields old = f, star = f;
 
     // First-order upwind convection on the staggered velocity grid.
@@ -95,6 +107,8 @@ void NavierStokesSolver::run(
                          double h) {
       return speed >= 0 ? (centre - minus) / h : (plus - centre) / h;
     };
+    // 1. Predict u on vertical faces shared by left and right fluid cells.
+    // Forward Euler: u* = u + dt [nu Laplacian(u) - (U . grad)u - (dp/dx)/rho].
     for (int j = 0; j < f.ny; ++j)
       for (int i = 1; i < f.nx; ++i)
         if (active(i - 1, j) && active(i, j)) {
@@ -110,6 +124,8 @@ void NavierStokesSolver::run(
           const double south = (!active(i - 1, j - 1) && !active(i, j - 1))
                                    ? ghost(l, r, Direction::South, 'u', u)
                                    : old.uf(i, j - 1);
+          // Interpolate the four surrounding v samples to this u face
+          // for transport in y. The sign of each speed selects the upwind side.
           const double v = .25 * (old.vf(i - 1, j) + old.vf(i, j) +
                                   old.vf(i - 1, j + 1) + old.vf(i, j + 1));
           const double convection = u * derivative(west, u, east, u, m_.dx()) +
@@ -120,6 +136,9 @@ void NavierStokesSolver::run(
               u + dt * (fluid_.kinematicViscosity * lap - convection -
                         (old.p[r] - old.p[l]) / (fluid_.density * m_.dx()));
         }
+    // 2. Predict v on horizontal faces between south and north cells.
+    // The pressure difference now acts across dy. East/west are tangential
+    // sampling directions for this component.
     for (int j = 1; j < f.ny; ++j)
       for (int i = 0; i < f.nx; ++i)
         if (active(i, j - 1) && active(i, j)) {
@@ -134,6 +153,7 @@ void NavierStokesSolver::run(
               (!active(i - 1, j - 1) && !active(i - 1, j))
                   ? ghost(southCell, northCell, Direction::West, 'v', v)
                   : old.vf(i - 1, j);
+          // Interpolate u to the v face for transport in x.
           const double u = .25 * (old.uf(i, j - 1) + old.uf(i + 1, j - 1) +
                                   old.uf(i, j) + old.uf(i + 1, j));
           const double convection = u * derivative(west, v, east, u, m_.dx()) +
@@ -145,6 +165,9 @@ void NavierStokesSolver::run(
                         (old.p[northCell] - old.p[southCell]) /
                             (fluid_.density * m_.dy()));
         }
+    // 3. Include prescribed boundary fluxes in the provisional divergence.
+    // With U_new = U_star - (dt/rho) grad(phi), continuity requires
+    // Laplacian(phi) = (rho/dt) div(U_star), where phi is a pressure increment.
     applyVelocityBC(star);
     bool hasPressure = false;
     for (auto face : m_.externalFaces())
@@ -155,6 +178,8 @@ void NavierStokesSolver::run(
     Eigen::VectorXd rhs(n);
     for (int k = 0; k < n; ++k) {
       const auto &c = m_.cell(k);
+      // With only Neumann pressure conditions, adding a constant to phi
+      // leaves every gradient unchanged. Fix phi[0] to choose a reference.
       const bool pin = !hasPressure && k == 0;
       if (pin) {
         t.emplace_back(k, k, 1);
@@ -163,6 +188,8 @@ void NavierStokesSolver::run(
       }
       double diag = 0;
       for (int q = 0; q < 4; ++q) {
+        // Each interior neighbour contributes (phi_nb - phi_k)/h^2.
+        // A zero-gradient boundary contributes no normal correction.
         const int nb = c.neighbour[q];
         const double h = q < 2 ? m_.dx() : m_.dy();
         if (nb >= 0) {
@@ -170,6 +197,8 @@ void NavierStokesSolver::run(
           diag -= 1 / (h * h);
         } else if (auto p = bc_.condition(k, static_cast<Direction>(q), 'p');
                    p && p->type == BCType::FixedValue) {
+          // The fixed-pressure face is h/2 from the cell centre.
+          // This row assumes zero boundary increment. See pb below.
           diag -= 2 / (h * h);
         }
       }
@@ -178,12 +207,16 @@ void NavierStokesSolver::run(
     }
     Eigen::SparseMatrix<double> A(n, n);
     A.setFromTriplets(t.begin(), t.end());
+    // SparseLU is a direct solve. The matrix is factorised every step,
+    // so the iterative pressure limit and tolerance do not enter here.
     Eigen::SparseLU<Eigen::SparseMatrix<double>> lin;
     lin.analyzePattern(A);
     lin.factorize(A);
     Eigen::VectorXd phi = lin.solve(rhs);
     if (lin.info() != Eigen::Success)
       throw std::runtime_error("Pressure solve failed");
+    // 4. Project the provisional velocities. Use the same cell pairs and
+    // spacings as the Laplacian so face corrections cancel the divergence.
     f = star;
     for (int j = 0; j < f.ny; ++j)
       for (int i = 1; i < f.nx; ++i)
@@ -200,6 +233,10 @@ void NavierStokesSolver::run(
           p && p->type == BCType::FixedValue) {
         const auto &c = m_.cell(face.cell);
         const int i = localI(m_, c), j = localJ(m_, c);
+        // Use the boundary increment over a half-cell. West/south faces
+        // lie on the low-coordinate side, reversing the difference.
+        // Caveat: when pb is nonzero, the matrix RHS above omits the
+        // corresponding -2*pb/h^2 term, so divergence can remain here.
         const double pb = p->value - old.p[face.cell];
         if (face.direction == Direction::West)
           f.uf(i, j) -=
@@ -215,6 +252,8 @@ void NavierStokesSolver::run(
               dt / fluid_.density * (pb - phi[face.cell]) / (.5 * m_.dy());
       }
     for (int k = 0; k < n; ++k) {
+      // Accumulate the pressure increment. At fixed-pressure boundaries
+      // the current implementation also overwrites the adjacent cell centre.
       f.p[k] += phi[k];
       for (int q = 0; q < 4; ++q)
         if (m_.cell(k).neighbour[q] < 0)
@@ -223,6 +262,9 @@ void NavierStokesSolver::run(
             f.p[k] = p->value;
     }
     applyVelocityBC(f);
+    // 5. Diagnose the final field after boundary values are restored.
+    // The pressure residual measures the linear solve, while divergence
+    // measures local continuity after all face updates.
     Diagnostics d;
     d.step = step;
     d.iteration = 1;
@@ -231,6 +273,8 @@ void NavierStokesSolver::run(
     for (int k = 0; k < n; ++k) {
       const auto &c = m_.cell(k);
       const int i = localI(m_, c), j = localJ(m_, c);
+      // Average opposing faces for display. Before overwriting u and v,
+      // measure their largest absolute changes since the previous step [m/s].
       const double un = .5 * (f.uf(i, j) + f.uf(i + 1, j)),
                    vn = .5 * (f.vf(i, j) + f.vf(i, j + 1));
       d.uResidual = std::max(d.uResidual, std::abs(un - f.u[k]));
@@ -239,11 +283,15 @@ void NavierStokesSolver::run(
       f.v[k] = vn;
       const double q = divergence(f, k);
       d.maxDivergence = std::max(d.maxDivergence, std::abs(q));
+      // This is a signed sum of divergence. Multiply by rho*dx*dy for
+      // net outward mass flow per unit depth. Local errors can cancel.
       d.massImbalance += q;
       d.courant = std::max(
           d.courant, dt * (std::abs(un) / m_.dx() + std::abs(vn) / m_.dy()));
     }
     time += dt;
+    // Report the completed field before the Courant safety check so the
+    // caller can retain the last step even if the run stops.
     if (report)
       report(f, d);
     if (d.courant > 10.0)
