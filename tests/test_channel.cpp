@@ -40,6 +40,34 @@ void testChannelProjection() {
   });
   std::cout << "channel one-step divergence=" << maxDiv << '\n';
   check(maxDiv < 1e-5, "MAC projection must reduce channel divergence");
+  // Accelerating the outlet from rest to 1 m/s over 1 ms requires
+  // a 50 kPa drop across the last half-cell (0.05 m).
+  check(std::abs(fields.p[39] - 50000) < 1e-5, "Outlet cell pressure");
+  check(std::abs(fields.uf(40, 0) - 1) < 1e-10, "Outlet velocity");
+
+  // Shift only the prescribed pressure. From the same zero initial state
+  // this should shift all cell pressures equally and preserve velocities.
+  outlet.p.value = 500;
+  cfd::BoundarySet shiftedBC;
+  shiftedBC.add(inlet);
+  shiftedBC.add(outlet);
+  shiftedBC.add(walls);
+  cfd::NavierStokesSolver shiftedSolver(cm, shiftedBC, {1000, .1}, ctl);
+  cfd::Fields shifted(cm);
+  for (int step = 1; step <= 3; ++step) {
+    if (step > 1)
+      ns.run(fields);
+    shiftedSolver.run(shifted);
+    for (int k = 0; k < cm.cellCount(); ++k) {
+      check(std::abs(shiftedSolver.divergence(shifted, k)) < 1e-8,
+            "Nonzero outlet pressure must preserve continuity");
+      check(std::abs(shifted.p[k] - fields.p[k] - 500) < 1e-5,
+            "Pressure offset must propagate through the whole channel");
+      check(std::abs(shifted.u[k] - fields.u[k]) < 1e-9 &&
+                std::abs(shifted.v[k] - fields.v[k]) < 1e-9,
+            "Outlet pressure offset changed the velocity field");
+    }
+  }
 }
 
 static cfd::Fields runRotatedChannel(bool vertical) {

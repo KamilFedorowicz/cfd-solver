@@ -168,12 +168,30 @@ void NavierStokesSolver::run(
     // 3. Include prescribed boundary fluxes in the provisional divergence.
     // With U_new = U_star - (dt/rho) grad(phi), continuity requires
     // Laplacian(phi) = (rho/dt) div(U_star), where phi is a pressure increment.
+    // The boundary lies half a cell from P. A positive P-to-face
+    // pressure drop accelerates the fluid along the outward normal.
+    auto applyPressureDrop = [&](Fields &state, BoundaryFace face, double drop) {
+      const auto &cell = m_.cell(face.cell);
+      const int i = localI(m_, cell), j = localJ(m_, cell);
+      const double change = 2 * dt * drop / fluid_.density;
+      switch (face.direction) {
+      case Direction::West:  state.uf(i, j) -= change / m_.dx(); break;
+      case Direction::East:  state.uf(i + 1, j) += change / m_.dx(); break;
+      case Direction::South: state.vf(i, j) -= change / m_.dy(); break;
+      case Direction::North: state.vf(i, j + 1) += change / m_.dy(); break;
+      }
+    };
+    std::vector<BoundaryFace> pressureFaces;
+    for (auto face : m_.externalFaces()) {
+      const auto p = bc_.condition(face.cell, face.direction, 'p');
+      if (p && p->type == BCType::FixedValue) {
+        pressureFaces.push_back(face);
+        // Include the old pressure gradient before forming the Poisson RHS.
+        applyPressureDrop(star, face, old.p[face.cell] - p->value);
+      }
+    }
     applyVelocityBC(star);
-    bool hasPressure = false;
-    for (auto face : m_.externalFaces())
-      if (auto p = bc_.condition(face.cell, face.direction, 'p');
-          p && p->type == BCType::FixedValue)
-        hasPressure = true;
+    const bool hasPressure = !pressureFaces.empty();
     std::vector<Eigen::Triplet<double>> t;
     Eigen::VectorXd rhs(n);
     for (int k = 0; k < n; ++k) {
@@ -198,7 +216,7 @@ void NavierStokesSolver::run(
         } else if (auto p = bc_.condition(k, static_cast<Direction>(q), 'p');
                    p && p->type == BCType::FixedValue) {
           // The fixed-pressure face is h/2 from the cell centre.
-          // This row assumes zero boundary increment. See pb below.
+          // A constant prescribed pressure gives phi_boundary = 0.
           diag -= 2 / (h * h);
         }
       }
@@ -228,39 +246,12 @@ void NavierStokesSolver::run(
         if (active(i, j - 1) && active(i, j))
           f.vf(i, j) -= dt / fluid_.density *
                         (phi[id(i, j)] - phi[id(i, j - 1)]) / m_.dy();
-    for (auto face : m_.externalFaces())
-      if (auto p = bc_.condition(face.cell, face.direction, 'p');
-          p && p->type == BCType::FixedValue) {
-        const auto &c = m_.cell(face.cell);
-        const int i = localI(m_, c), j = localJ(m_, c);
-        // Use the boundary increment over a half-cell. West/south faces
-        // lie on the low-coordinate side, reversing the difference.
-        // Caveat: when pb is nonzero, the matrix RHS above omits the
-        // corresponding -2*pb/h^2 term, so divergence can remain here.
-        const double pb = p->value - old.p[face.cell];
-        if (face.direction == Direction::West)
-          f.uf(i, j) -=
-              dt / fluid_.density * (phi[face.cell] - pb) / (.5 * m_.dx());
-        if (face.direction == Direction::East)
-          f.uf(i + 1, j) -=
-              dt / fluid_.density * (pb - phi[face.cell]) / (.5 * m_.dx());
-        if (face.direction == Direction::South)
-          f.vf(i, j) -=
-              dt / fluid_.density * (phi[face.cell] - pb) / (.5 * m_.dy());
-        if (face.direction == Direction::North)
-          f.vf(i, j + 1) -=
-              dt / fluid_.density * (pb - phi[face.cell]) / (.5 * m_.dy());
-      }
-    for (int k = 0; k < n; ++k) {
-      // Accumulate the pressure increment. At fixed-pressure boundaries
-      // the current implementation also overwrites the adjacent cell centre.
+    // Use the same zero face increment as the pressure matrix.
+    for (auto face : pressureFaces)
+      applyPressureDrop(f, face, phi[face.cell]);
+    // Pressure unknowns live at cell centres, including those next to outlets.
+    for (int k = 0; k < n; ++k)
       f.p[k] += phi[k];
-      for (int q = 0; q < 4; ++q)
-        if (m_.cell(k).neighbour[q] < 0)
-          if (auto p = bc_.condition(k, static_cast<Direction>(q), 'p');
-              p && p->type == BCType::FixedValue)
-            f.p[k] = p->value;
-    }
     applyVelocityBC(f);
     // 5. Diagnose the final field after boundary values are restored.
     // The pressure residual measures the linear solve, while divergence
